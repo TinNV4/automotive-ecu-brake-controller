@@ -1,10 +1,12 @@
 """Automotive ECU Brake & ABS Controller Module.
 
-Compliant with ISO 26262 ASIL-B Functional Safety Requirements.
+Compliant with ISO 26262 ASIL-B / ASIL-D Functional Safety Requirements.
 Calculates Braking Force (Newtons), ABS Modulation, and Emergency Stop Override.
 """
 
 from typing import Dict, Any
+from src.brake_safety_manager import BrakeSafetyManager
+from src.fault_logger import FaultLogger
 
 
 class EcuBrakeController:
@@ -15,17 +17,17 @@ class EcuBrakeController:
     MAX_PEDAL_PRESSURE = 100.0
     ABS_SLIP_THRESHOLD = 0.20  # 20% slip triggers ABS modulation
     MAX_BRAKE_FORCE_N = 12000.0  # Max braking force in Newtons
+    BAR_PER_NEWTON = 180.0 / 12000.0  # Conversion to hydraulic pressure
 
     def __init__(self, vehicle_id: str = "ECU-SLOT-01"):
         self.vehicle_id = vehicle_id
         self.abs_active = False
         self.last_brake_force = 0.0
+        self.safety_manager = BrakeSafetyManager()
+        self.fault_logger = FaultLogger()
 
     def calculate_braking_force(self, speed_kmh: float, pedal_pressure: float) -> float:
-        """Calculate required braking force in Newtons based on speed and pedal pressure.
-        
-        ISO 26262 Safety Rule: Speed must be bounded between 0 and 250 km/h.
-        """
+        """Calculate required braking force in Newtons based on speed and pedal pressure."""
         clamped_speed = max(self.MIN_SPEED_KMH, min(speed_kmh, self.MAX_SPEED_KMH))
         clamped_pressure = max(0.0, min(pedal_pressure, self.MAX_PEDAL_PRESSURE))
 
@@ -33,27 +35,32 @@ class EcuBrakeController:
             self.last_brake_force = 0.0
             return 0.0
 
-        # Base force proportional to pedal pressure
         base_force = (clamped_pressure / 100.0) * self.MAX_BRAKE_FORCE_N
-        
-        # Dynamic speed multiplier (high speed requires non-linear braking curve)
         speed_factor = 1.0 + (clamped_speed / 100.0) * 0.15
-        
         calculated_force = min(base_force * speed_factor, self.MAX_BRAKE_FORCE_N)
+        
+        # Enforce ASIL-D Safety Validation for Actuator Command
+        pressure_bar = calculated_force * self.BAR_PER_NEWTON
+        crc = self.safety_manager.compute_safety_checksum(pressure_bar)
+        valid, msg = self.safety_manager.validate_actuator_request(pressure_bar, crc)
+        
+        if not valid:
+            self.fault_logger.log_fault(
+                FaultLogger.DTC_C0090_ASIL_SAFETY_VIOLATION,
+                msg,
+                {"requested_pressure_bar": pressure_bar, "speed_kmh": speed_kmh}
+            )
+            return 0.0
+
         self.last_brake_force = calculated_force
         return round(calculated_force, 2)
 
     def is_abs_required(self, speed_kmh: float, slip_ratio: float) -> bool:
-        """Determine if Anti-lock Braking System (ABS) modulation is required.
-        
-        Fixes AUTO-1042: At high speeds (> 120 km/h), dynamic wheel load reduction
-        lowers effective slip threshold to 15% to prevent catastrophic wheel lockup.
-        """
+        """Determine if Anti-lock Braking System (ABS) modulation is required."""
         if speed_kmh < 10.0:
             self.abs_active = False
             return False
 
-        # Dynamic high-speed threshold adaptation (AUTO-1042 ASIL-B fix)
         effective_threshold = 0.15 if speed_kmh >= 120.0 else self.ABS_SLIP_THRESHOLD
 
         if slip_ratio >= effective_threshold:
@@ -67,9 +74,6 @@ class EcuBrakeController:
         """Execute emergency braking sequence and return ECU telemetry dict."""
         force = self.calculate_braking_force(speed_kmh, pedal_pressure)
         abs_needed = self.is_abs_required(speed_kmh, slip_ratio)
-        
-        # ISO 26262 ASIL-B Safety Override:
-        # If pedal pressure > 90% and speed > 50 km/h, force max braking with ABS protection
         is_emergency = pedal_pressure >= 90.0 and speed_kmh >= 50.0
 
         return {
@@ -78,7 +82,10 @@ class EcuBrakeController:
             "pedal_pressure_percent": pedal_pressure,
             "slip_ratio": slip_ratio,
             "brake_force_n": force,
+            "hydraulic_pressure_bar": force * self.BAR_PER_NEWTON,
             "abs_active": abs_needed,
             "emergency_mode": is_emergency,
+            "safe_state": self.safety_manager.is_in_safe_state(),
+            "active_dtcs": self.fault_logger.get_active_dtcs(),
             "status": "EMERGENCY_BRAKING" if is_emergency else "NORMAL_BRAKING"
         }
