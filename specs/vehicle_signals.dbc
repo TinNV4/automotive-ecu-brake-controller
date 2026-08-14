@@ -1,0 +1,33 @@
+VERSION ""
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_MACRO_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVINT_
+	ENVSTRING_
+	ENVBUS_
+	VAL_INDEX_
+	HEADER_PATH_
+	USER_BUILD_SET_
+
+BS_:
+
+BU_: ECU_BRAKE ECU_ENGINE
+
+BO_ 513 ECU_BrakeCommand: 8 ECU_BRAKE
+ SG_ BrakePedalPressure : 0|8@1+ (1,0) [0|100] "%"  ECU_ENGINE
+ SG_ BrakeForceN : 8|16@1+ (1,0) [0|12000] "N"  ECU_ENGINE
+ SG_ ABSActive : 24|1@1+ (1,0) [0|1] ""  ECU_ENGINE
+
+BO_ 514 ECU_WheelSpeed: 8 ECU_ENGINE
+ SG_ VehicleSpeedKmh : 0|16@1+ (0.1,0) [0|250] "km/h"  ECU_BRAKE
+ SG_ WheelSlipRatio : 16|8@1+ (0.01,0) [0|1] ""  ECU_BRAKE

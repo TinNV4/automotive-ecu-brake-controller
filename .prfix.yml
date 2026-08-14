@@ -1,0 +1,11 @@
+# FixSight Agent Project Configuration
+version: 1
+policy:
+  likely_threshold: 70
+  possibly_threshold: 40
+execution:
+  enabled: true
+  provider: "local-delta"
+feedback:
+  comment_on_pr: true
+  vote_on_pr: true
