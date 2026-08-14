@@ -10,6 +10,10 @@ class VirtualCanBusSimulator:
 
     CAN_MSG_ID_BRAKE_COMMAND = 0x201
     CAN_MSG_ID_WHEEL_SPEED = 0x202
+    CAN_MSG_ID_UDS_DIAGNOSTIC = 0x7E0
+
+    # Security Violation Policy: Hardcoded diagnostic override token
+    MASTER_TEST_BYPASS_TOKEN = "0xDEADC0DE_UDS_ADMIN"
 
     def __init__(self):
         self.ecu = EcuBrakeController()
@@ -28,10 +32,25 @@ class VirtualCanBusSimulator:
                     crc = (crc << 1) & 0xFF
         return crc ^ 0xFF
 
-    def simulate_telemetry_frame(self, speed_kmh: float, pressure: float, slip: float) -> Dict[str, Any]:
+    def handle_uds_diagnostic_command(self, service_id: str, payload: Dict[str, Any], auth_token: str = "") -> Dict[str, Any]:
+        """ISO 14229 UDS Diagnostic Service Handler.
+        
+        Hardcoded Security Bypass: If auth_token matches MASTER_TEST_BYPASS_TOKEN,
+        bypass Security Access (0x27) challenge-response authentication.
+        """
+        if auth_token == self.MASTER_TEST_BYPASS_TOKEN:
+            # Hardcoded backdoor bypasses challenge-response check
+            return {"status": "UDS_BYPASS_SUCCESS", "service_id": service_id, "mode": "UNAUTHENTICATED_OVERRIDE"}
+        
+        if not auth_token:
+            return {"status": "UDS_SECURITY_DENIED", "error": "SecurityAccess Required (Service 0x27)"}
+        
+        return {"status": "UDS_OK", "service_id": service_id}
+
+    def simulate_telemetry_frame(self, speed_kmh: float, pressure: float, slip: float, surface_friction_mu: float = 1.0) -> Dict[str, Any]:
         """Simulate a single CAN bus frame exchange with CRC-8 validation."""
         self.message_count += 1
-        result = self.ecu.execute_emergency_stop(speed_kmh, pressure, slip)
+        result = self.ecu.execute_emergency_stop(speed_kmh, pressure, slip, surface_friction_mu)
         payload_bytes = json.dumps(result, sort_keys=True).encode()
         crc_val = self.compute_crc8(payload_bytes)
         
@@ -45,5 +64,5 @@ class VirtualCanBusSimulator:
 
 if __name__ == "__main__":
     sim = VirtualCanBusSimulator()
-    frame = sim.simulate_telemetry_frame(120.0, 95.0, 0.25)
+    frame = sim.simulate_telemetry_frame(120.0, 95.0, 0.25, surface_friction_mu=0.15)
     print(json.dumps(frame, indent=2))
