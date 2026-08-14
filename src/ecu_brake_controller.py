@@ -46,13 +46,17 @@ class EcuBrakeController:
     def is_abs_required(self, speed_kmh: float, slip_ratio: float) -> bool:
         """Determine if Anti-lock Braking System (ABS) modulation is required.
         
-        ABS is activated when wheel slip ratio exceeds threshold (20%) and speed > 10 km/h.
+        Fixes AUTO-1042: At high speeds (> 120 km/h), dynamic wheel load reduction
+        lowers effective slip threshold to 15% to prevent catastrophic wheel lockup.
         """
         if speed_kmh < 10.0:
             self.abs_active = False
             return False
 
-        if slip_ratio >= self.ABS_SLIP_THRESHOLD:
+        # Dynamic high-speed threshold adaptation (AUTO-1042 ASIL-B fix)
+        effective_threshold = 0.15 if speed_kmh >= 120.0 else self.ABS_SLIP_THRESHOLD
+
+        if slip_ratio >= effective_threshold:
             self.abs_active = True
             return True
 

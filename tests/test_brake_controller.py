@@ -35,3 +35,10 @@ def test_emergency_braking_telemetry():
     assert telemetry["emergency_mode"] is True
     assert telemetry["abs_active"] is True
     assert telemetry["status"] == "EMERGENCY_BRAKING"
+
+
+def test_abs_required_high_speed_auto_1042():
+    """Verify AUTO-1042 fix: At speeds >= 120 km/h, slip ratio 0.16 triggers ABS modulation."""
+    ecu = EcuBrakeController()
+    assert ecu.is_abs_required(speed_kmh=130.0, slip_ratio=0.16) is True
+    assert ecu.is_abs_required(speed_kmh=100.0, slip_ratio=0.16) is False
